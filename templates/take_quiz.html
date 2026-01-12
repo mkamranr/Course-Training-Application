@@ -1,0 +1,382 @@
+{% extends "base.html" %}
+
+{% block title %}Take Quiz - Courses Training Platform{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="/">Dashboard</a></li>
+                <li class="breadcrumb-item"><a href="/courses">Courses</a></li>
+                <li class="breadcrumb-item"><a href="/courses/{{ course_id }}">Course</a></li>
+                <li class="breadcrumb-item active">Quiz</li>
+            </ol>
+        </nav>
+        <div class="d-flex justify-content-between align-items-start">
+            <div>
+                <h1 class="h3 mb-1" id="quiz-title">
+                    <span class="spinner-border spinner-border-sm"></span> Loading...
+                </h1>
+                <p class="text-muted mb-0" id="quiz-description"></p>
+            </div>
+            <div class="text-end">
+                <span class="badge bg-secondary" id="quiz-difficulty">-</span>
+                <small class="text-muted d-block" id="quiz-info">-</small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Progress Bar -->
+<div class="row mb-4">
+    <div class="col">
+        <div class="card">
+            <div class="card-body py-2">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="text-muted">Question <span id="current-question">1</span> of <span id="total-questions">-</span></span>
+                    <span class="badge bg-primary" id="progress-percent">0%</span>
+                </div>
+                <div class="progress" style="height: 8px;">
+                    <div class="progress-bar" id="progress-bar" role="progressbar" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Quiz Container -->
+<div class="row">
+    <div class="col-lg-8">
+        <div class="card quiz-card">
+            <div class="card-body p-4">
+                <div id="quiz-content">
+                    <div class="text-center py-5">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        <p class="mt-3 text-muted">Loading quiz...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Sidebar -->
+    <div class="col-lg-4">
+        <!-- Quiz Info Card -->
+        <div class="card mb-3">
+            <div class="card-body">
+                <h6><i class="bi bi-info-circle"></i> Quiz Information</h6>
+                <ul class="list-unstyled mb-0">
+                    <li><strong>Questions:</strong> <span id="sidebar-questions">-</span></li>
+                    <li><strong>Difficulty:</strong> <span id="sidebar-difficulty">-</span></li>
+                    <li><strong>Passing Score:</strong> 70%</li>
+                </ul>
+            </div>
+        </div>
+        
+        <!-- Question Navigator -->
+        <div class="card">
+            <div class="card-header bg-white">
+                <h6 class="mb-0"><i class="bi bi-grid-3x3"></i> Question Navigator</h6>
+            </div>
+            <div class="card-body">
+                <div class="d-flex flex-wrap gap-2" id="question-navigator">
+                    <!-- Question numbers will be inserted here -->
+                </div>
+                <hr>
+                <div class="d-flex gap-2 flex-wrap">
+                    <span class="badge bg-success"><i class="bi bi-check"></i> Answered</span>
+                    <span class="badge bg-secondary"><i class="bi bi-circle"></i> Unanswered</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Submit Confirmation Modal -->
+<div class="modal fade" id="submitModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Submit Quiz?</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>Are you sure you want to submit your quiz?</p>
+                <p class="mb-0">
+                    <strong>Answered:</strong> <span id="answered-count">0</span> / <span id="total-count">0</span> questions
+                </p>
+                <div id="unanswered-warning" class="alert alert-warning mt-3 d-none">
+                    <i class="bi bi-exclamation-triangle"></i>
+                    You have unanswered questions!
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Continue Quiz</button>
+                <button type="button" class="btn btn-primary" onclick="submitQuiz()">
+                    <i class="bi bi-check-circle"></i> Submit Quiz
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Toast Container -->
+<div class="toast-container position-fixed bottom-0 end-0 p-3"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const courseId = {{ course_id }};
+const quizId = {{ quiz_id }};
+
+let currentQuestionIndex = 0;
+let quizData = null;
+let userAnswers = {};
+
+$(document).ready(function() {
+    loadQuiz();
+});
+
+function loadQuiz() {
+    $.get(`/api/courses/${courseId}/quizzes/${quizId}/take`, function(quiz) {
+        quizData = quiz;
+        
+        // Update page title
+        document.title = `${quiz.title} - Courses Training Platform`;
+        
+        // Update header
+        $('#quiz-title').text(quiz.title);
+        $('#quiz-description').text(quiz.description || '');
+        
+        const difficultyBadge = {
+            'easy': 'bg-success',
+            'medium': 'bg-warning',
+            'hard': 'bg-danger'
+        };
+        $('#quiz-difficulty').removeClass().addClass(`badge ${difficultyBadge[quiz.difficulty]}`).text(quiz.difficulty);
+        $('#quiz-info').text(`${quiz.questions.length} questions`);
+        $('#total-questions').text(quiz.questions.length);
+        $('#sidebar-questions').text(quiz.questions.length);
+        $('#sidebar-difficulty').text(quiz.difficulty.charAt(0).toUpperCase() + quiz.difficulty.slice(1));
+        
+        // Create question navigator
+        createQuestionNavigator(quiz.questions.length);
+        
+        // Show first question
+        showQuestion(0);
+        
+    }).fail(function() {
+        $('#quiz-content').html(`
+            <div class="text-center py-5">
+                <i class="bi bi-exclamation-triangle display-1 text-warning"></i>
+                <p class="mt-3 text-danger">Failed to load quiz</p>
+                <a href="/courses/${courseId}" class="btn btn-primary">Back to Course</a>
+            </div>
+        `);
+    });
+}
+
+function createQuestionNavigator(totalQuestions) {
+    const navigator = $('#question-navigator');
+    navigator.empty();
+    
+    for (let i = 0; i < totalQuestions; i++) {
+        const btn = $(`
+            <button class="btn btn-sm btn-outline-secondary question-nav-btn" 
+                    data-index="${i}" onclick="goToQuestion(${i})">
+                ${i + 1}
+            </button>
+        `);
+        navigator.append(btn);
+    }
+}
+
+function updateQuestionNavigator(index) {
+    // Update navigator button styles
+    $('.question-nav-btn').removeClass('btn-primary btn-success btn-outline-secondary');
+    $('.question-nav-btn').eq(index).addClass('btn-primary');
+    
+    // Check if answered
+    const question = quizData.questions[index];
+    const isAnswered = userAnswers[question.id] !== undefined;
+    
+    for (let i = 0; i < quizData.questions.length; i++) {
+        const q = quizData.questions[i];
+        const answered = userAnswers[q.id] !== undefined;
+        if (answered) {
+            $('.question-nav-btn').eq(i).removeClass('btn-outline-secondary').addClass('btn-success');
+        } else {
+            if (i !== index) {
+                $('.question-nav-btn').eq(i).addClass('btn-outline-secondary');
+            }
+        }
+    }
+}
+
+function showQuestion(index) {
+    currentQuestionIndex = index;
+    const question = quizData.questions[index];
+    
+    // Update progress
+    const progress = ((index + 1) / quizData.questions.length) * 100;
+    $('#progress-bar').css('width', `${progress}%`);
+    $('#progress-percent').text(`${Math.round(progress)}%`);
+    $('#current-question').text(index + 1);
+    
+    // Update navigator
+    updateQuestionNavigator(index);
+    
+    // Render question
+    const optionsHtml = question.options.map((opt, i) => {
+        const isSelected = userAnswers[question.id] === opt;
+        const optionLetter = String.fromCharCode(65 + i);
+        return `
+            <div class="form-check mb-2 p-3 border rounded ${isSelected ? 'border-primary bg-light' : ''}">
+                <input class="form-check-input" type="radio" name="question-${question.id}" 
+                       id="option-${i}" value="${optionLetter}" 
+                       ${isSelected ? 'checked' : ''} onchange="selectAnswer(${question.id}, '${optionLetter}')">
+                <label class="form-check-label" for="option-${i}">
+                    <strong>${optionLetter}.</strong> ${escapeHtml(opt)}
+                </label>
+            </div>
+        `;
+    }).join('');
+    
+    const isLastQuestion = currentQuestionIndex === quizData.questions.length - 1;
+    
+    $('#quiz-content').html(`
+        <div class="question-container">
+            <div class="mb-4">
+                <span class="badge bg-primary me-2">Question ${index + 1}</span>
+                <h4 class="d-inline-block">${escapeHtml(question.question_text)}</h4>
+            </div>
+            <div class="options-container mb-4">
+                ${optionsHtml}
+            </div>
+            <div class="d-flex justify-content-between mt-4 pt-3 border-top">
+                <button class="btn btn-outline-secondary" onclick="prevQuestion()" ${currentQuestionIndex === 0 ? 'disabled' : ''}>
+                    <i class="bi bi-arrow-left"></i> Previous
+                </button>
+                <button class="btn btn-primary" onclick="${isLastQuestion ? 'showSubmitModal()' : 'nextQuestion()'}">
+                    ${isLastQuestion ? '<i class="bi bi-check"></i> Review & Submit' : 'Next <i class="bi bi-arrow-right"></i>'}
+                </button>
+            </div>
+        </div>
+    `);
+}
+
+function selectAnswer(questionId, answer) {
+    userAnswers[questionId] = answer;
+    
+    // Update navigator
+    updateQuestionNavigator(currentQuestionIndex);
+    
+    // Show toast
+    showToast('Answer saved', 'success', 1000);
+}
+
+function goToQuestion(index) {
+    if (index >= 0 && index < quizData.questions.length) {
+        showQuestion(index);
+    }
+}
+
+function nextQuestion() {
+    if (currentQuestionIndex < quizData.questions.length - 1) {
+        showQuestion(currentQuestionIndex + 1);
+    }
+}
+
+function prevQuestion() {
+    if (currentQuestionIndex > 0) {
+        showQuestion(currentQuestionIndex - 1);
+    }
+}
+
+function showSubmitModal() {
+    const answered = Object.keys(userAnswers).length;
+    const total = quizData.questions.length;
+    
+    $('#answered-count').text(answered);
+    $('#total-count').text(total);
+    
+    if (answered < total) {
+        $('#unanswered-warning').removeClass('d-none');
+    } else {
+        $('#unanswered-warning').addClass('d-none');
+    }
+    
+    $('#submitModal').modal('show');
+}
+
+function submitQuiz() {
+    const answers = Object.entries(userAnswers).map(([questionId, answer]) => {
+        // Find the actual answer text
+        const question = quizData.questions.find(q => q.id === parseInt(questionId));
+        const answerIndex = answer.charCodeAt(0) - 65;
+        const answerText = question.options[answerIndex];
+        
+        return {
+            question_id: parseInt(questionId),
+            selected_answer: answerText
+        };
+    });
+    
+    if (answers.length === 0) {
+        showToast('Please answer at least one question', 'warning');
+        return;
+    }
+    
+    $('button[onclick="submitQuiz()"]').prop('disabled', true).html(`
+        <span class="spinner-border spinner-border-sm"></span> Submitting...
+    `);
+    
+    $.ajax({
+        url: `/api/courses/${courseId}/quizzes/${quizId}/submit`,
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({ answers }),
+        success: function(result) {
+            $('#submitModal').modal('hide');
+            showToast('Quiz submitted!', 'success');
+            window.location.href = `/quiz/${result.attempt_id}/results`;
+        },
+        error: function(xhr) {
+            showToast('Submission failed: ' + (xhr.responseJSON?.detail || 'Unknown error'), 'danger');
+            $('button[onclick="submitQuiz()"]').prop('disabled', false).html(`
+                <i class="bi bi-check-circle"></i> Submit Quiz
+            `);
+        }
+    });
+}
+
+function showToast(message, type = 'info', duration = 3000) {
+    const toast = $(`
+        <div class="toast align-items-center text-bg-${type} border-0" role="alert">
+            <div class="d-flex">
+                <div class="toast-body">${escapeHtml(message)}</div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+            </div>
+        </div>
+    `);
+    
+    $('.toast-container').append(toast);
+    const bsToast = new bootstrap.Toast(toast[0], { delay: duration });
+    bsToast.show();
+    
+    toast.on('hidden.bs.toast', function() {
+        toast.remove();
+    });
+}
+
+function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML.replace(/'/g, "\\'").replace(/"/g, '\\"');
+}
+</script>
+{% endblock %}

@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+
+{% block title %}Quiz Results - Courses Training Platform{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="/">Dashboard</a></li>
+                <li class="breadcrumb-item active">Quiz Results</li>
+            </ol>
+        </nav>
+    </div>
+</div>
+
+<!-- Results Summary Card -->
+<div class="row mb-4">
+    <div class="col-lg-8 mx-auto">
+        <div class="card text-center">
+            <div class="card-body py-5">
+                <div id="result-icon" class="mb-4">
+                    <span class="spinner-border text-primary" style="font-size: 3rem;"></span>
+                </div>
+                
+                <h2 class="card-title mb-3" id="result-title">Loading Results...</h2>
+                
+                <div class="display-1 fw-bold mb-3" id="result-score">-</div>
+                
+                <p class="card-text text-muted mb-4" id="result-message"></p>
+                
+                <div class="row text-center mb-4">
+                    <div class="col-4">
+                        <div class="h3 text-success mb-0" id="result-correct">-</div>
+                        <small class="text-muted">Correct</small>
+                    </div>
+                    <div class="col-4">
+                        <div class="h3 text-danger mb-0" id="result-wrong">-</div>
+                        <small class="text-muted">Incorrect</small>
+                    </div>
+                    <div class="col-4">
+                        <div class="h3 text-secondary mb-0" id="result-total">-</div>
+                        <small class="text-muted">Total</small>
+                    </div>
+                </div>
+                
+                <div class="d-flex justify-content-center gap-3">
+                    <a href="/" class="btn btn-outline-secondary">
+                        <i class="bi bi-house"></i> Back to Dashboard
+                    </a>
+                    <button class="btn btn-primary" onclick="retryQuiz()">
+                        <i class="bi bi-arrow-repeat"></i> Try Again
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Detailed Results -->
+<div class="row">
+    <div class="col-lg-8 mx-auto">
+        <div class="card">
+            <div class="card-header bg-white">
+                <h5 class="mb-0"><i class="bi bi-list-check"></i> Detailed Results</h5>
+            </div>
+            <div class="card-body">
+                <div id="detailed-results">
+                    <div class="text-center py-4">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Toast Container -->
+<div class="toast-container position-fixed bottom-0 end-0 p-3"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const attemptId = {{ attempt_id }};
+
+let resultData = null;
+
+$(document).ready(function() {
+    loadResults();
+});
+
+function loadResults() {
+    // First get attempt details
+    $.get(`/api/quizzes/${attemptId}`, function(attempt) {
+        // Then get the detailed results
+        $.ajax({
+            url: `/api/quizzes/${attempt.quiz_id}/submit`,
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ 
+                answers: attempt.answers ? JSON.parse(attempt.answers).answers : [] 
+            }),
+            success: function(result) {
+                resultData = result;
+                displayResults(result);
+            },
+            error: function() {
+                showToast('Failed to load results', 'danger');
+            }
+        });
+    }).fail(function() {
+        $('#result-title').text('Results Not Found');
+        $('#result-message').text('Unable to load quiz results.');
+    });
+}
+
+function displayResults(result) {
+    // Update page title
+    document.title = `${result.quiz_title} Results - Courses Training Platform`;
+    
+    // Update summary
+    $('#result-title').text(result.passed ? 'Congratulations!' : 'Keep Practicing!');
+    
+    const wrong = result.total_questions - result.correct_answers;
+    
+    $('#result-score').text(`${result.percentage.toFixed(1)}%`);
+    $('#result-correct').text(result.correct_answers);
+    $('#result-wrong').text(wrong);
+    $('#result-total').text(result.total_questions);
+    
+    // Set result icon and color
+    const iconContainer = $('#result-icon');
+    if (result.passed) {
+        iconContainer.html('<i class="bi bi-trophy-fill text-warning" style="font-size: 4rem;"></i>');
+        $('#result-score').removeClass().addClass('display-1 fw-bold text-success mb-3');
+        $('#result-message').text('Great job! You passed the quiz.');
+    } else {
+        iconContainer.html('<i class="bi bi-emoji-frown text-secondary" style="font-size: 4rem;"></i>');
+        $('#result-score').removeClass().addClass('display-1 fw-bold text-danger mb-3');
+        $('#result-message').text('You need 70% to pass. Keep learning and try again!');
+    }
+    
+    // Display detailed results
+    const resultsContainer = $('#detailed-results');
+    
+    if (!result.results || result.results.length === 0) {
+        resultsContainer.html('<p class="text-center text-muted">No detailed results available.</p>');
+        return;
+    }
+    
+    let html = '';
+    result.results.forEach((item, index) => {
+        const statusClass = item.is_correct ? 'border-success' : 'border-danger';
+        const statusIcon = item.is_correct 
+            ? '<i class="bi bi-check-circle text-success"></i>' 
+            : '<i class="bi bi-x-circle text-danger"></i>';
+        
+        html += `
+            <div class="card mb-3 ${statusClass}">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start mb-3">
+                        <h6 class="mb-0">
+                            <span class="badge bg-secondary me-2">Q${index + 1}</span>
+                            ${escapeHtml(item.question_text)}
+                        </h6>
+                        ${statusIcon}
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6">
+                            <p class="mb-1"><strong>Your Answer:</strong></p>
+                            <p class="mb-2 ${item.is_correct ? 'text-success' : 'text-danger'}">
+                                ${item.is_correct ? '<i class="bi bi-check"></i>' : '<i class="bi bi-x"></i>'} 
+                                ${escapeHtml(item.user_answer)}
+                            </p>
+                        </div>
+                        ${item.is_correct ? '' : `
+                        <div class="col-md-6">
+                            <p class="mb-1"><strong>Correct Answer:</strong></p>
+                            <p class="mb-2 text-success">
+                                <i class="bi bi-check"></i> ${escapeHtml(item.correct_answer)}
+                            </p>
+                        </div>
+                        `}
+                    </div>
+                    
+                    ${item.explanation ? `
+                    <div class="alert alert-info mb-0">
+                        <small>
+                            <strong><i class="bi bi-lightbulb"></i> Explanation:</strong> 
+                            ${escapeHtml(item.explanation)}
+                        </small>
+                    </div>
+                    ` : ''}
+                </div>
+            </div>
+        `;
+    });
+    
+    resultsContainer.html(html);
+}
+
+function retryQuiz() {
+    if (resultData) {
+        window.location.href = `/courses/${resultData.quiz_id.split('/')[0]}/quizzes/${resultData.quiz_id}`;
+    } else {
+        window.location.href = '/';
+    }
+}
+
+function showToast(message, type = 'info') {
+    const toast = $(`
+        <div class="toast align-items-center text-bg-${type} border-0" role="alert">
+            <div class="d-flex">
+                <div class="toast-body">${escapeHtml(message)}</div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+            </div>
+        </div>
+    `);
+    
+    $('.toast-container').append(toast);
+    const bsToast = new bootstrap.Toast(toast[0]);
+    bsToast.show();
+    
+    toast.on('hidden.bs.toast', function() {
+        toast.remove();
+    });
+}
+
+function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+</script>
+{% endblock %}
